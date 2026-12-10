@@ -25,6 +25,6 @@
     "prettier-cli": "^0.1.0"
   },
   "overrides": {
-    "undici": "^6.29.1"
+    "undici": "^6.29.2"
   }
 }

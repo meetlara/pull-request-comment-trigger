@@ -5,11 +5,36 @@
 set -euo pipefail
 
 : "${GITHUB_OUTPUT:?}"
-TRIGGER="${INPUT_TRIGGER:?El input trigger es obligatorio}"
-REACTION="${INPUT_REACTION:-}"
-PREFIX_ONLY="${INPUT_PREFIX_ONLY:-false}"
-ALLOW_ARGUMENTS="${INPUT_ALLOW_ARGUMENTS:-false}"
+# Recorta espacios y saltos de línea en los extremos, como core.getInput.
+trim() {
+    local s=$1
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "$s"
+}
+
+TRIGGER="$(trim "${INPUT_TRIGGER:-}")"
+REACTION="$(trim "${INPUT_REACTION:-}")"
+PREFIX_ONLY="$(trim "${INPUT_PREFIX_ONLY:-false}")"
+ALLOW_ARGUMENTS="$(trim "${INPUT_ALLOW_ARGUMENTS:-false}")"
 BODY="${BODY:-}"
+
+if [[ -z "$TRIGGER" ]]; then
+    echo '::error::Input required and not supplied: trigger'
+    exit 1
+fi
+
+# Parte el texto por cada espacio, igual que split(' ') en JS: conserva campos
+# vacíos y no corta en saltos de línea. Deja el resultado en el array "words".
+split_spaces() {
+    local rest=$1
+    words=()
+    while [[ "$rest" == *" "* ]]; do
+        words+=("${rest%% *}")
+        rest="${rest#* }"
+    done
+    words+=("$rest")
+}
 
 if [[ -n "$REACTION" && -z "${GITHUB_TOKEN:-}" ]]; then
     echo '::error::If "reaction" is supplied, GITHUB_TOKEN is required'
@@ -48,13 +73,19 @@ echo "triggered=$matched" >> "$GITHUB_OUTPUT"
 [[ "$matched" == "true" ]] || exit 0
 
 if [[ "$ALLOW_ARGUMENTS" == "true" && "$TRIGGER" == *"**"* ]]; then
-    read -ra trigger_words <<< "$TRIGGER"
-    read -ra body_words <<< "$BODY"
-    args=()
+    split_spaces "$TRIGGER"; trigger_words=("${words[@]}")
+    split_spaces "$BODY"; body_words=("${words[@]}")
+    # Si el body tiene menos palabras que el trigger, JS devolvía null: lo mantenemos.
+    arguments="[]"
     for i in "${!trigger_words[@]}"; do
-        [[ "${trigger_words[$i]}" == "**" ]] && args+=("${body_words[$i]:-}")
+        [[ "${trigger_words[$i]}" == "**" ]] || continue
+        if [[ -n "${body_words[$i]+set}" ]]; then
+            arguments="$(jq -c --arg v "${body_words[$i]}" '. + [$v]' <<< "$arguments")"
+        else
+            arguments="$(jq -c '. + [null]' <<< "$arguments")"
+        fi
     done
-    echo "arguments=$(jq -cn '$ARGS.positional' --args "${args[@]}")" >> "$GITHUB_OUTPUT"
+    echo "arguments=$arguments" >> "$GITHUB_OUTPUT"
 fi
 
 [[ -n "$REACTION" ]] || exit 0

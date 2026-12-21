@@ -66,7 +66,7 @@ reaction, you have to provide the `GITHUB_TOKEN` env variable, and the workflow 
 | trigger | Yes | The string to look for in pull-request descriptions and comments. For example "#build/android". |
 | prefix_only | No (default 'false') | With `allow_arguments`, the trigger must match the whole comment. Without it, the comment must always start with the trigger. |
 | reaction | No (default '') | If set, the specified emoji "reaction" is put on the comment to indicate that the trigger was detected. For example, "rocket". |
-| allow_arguments | No (default 'false') | If 'true', each ` **` in the trigger matches one word of the comment, returned in `arguments`. |
+| allow_arguments | No (default 'false') | If 'true', each ` **` in the trigger matches one word of the comment, returned in `arguments`. The trigger is used as a bash (ERE) regex, where `.` also matches a newline. |
 
 ## Outputs
 
@@ -78,5 +78,7 @@ reaction, you have to provide the `GITHUB_TOKEN` env variable, and the workflow 
 
 ## Testing
 
-`.github/workflows/test.yml` runs the action from the repo itself (`uses: ./`) on every pull request. Start the PR description with
+`bash tests/trigger.test.sh` runs `trigger.sh` against simulated events, locally or in CI.
+
+`.github/workflows/test.yml` runs those tests and then the action from the repo itself (`uses: ./`) on every pull request. Start the PR description with
 `#composite-test` to also exercise the match and the reaction. Once merged, commenting `#composite-test` on a PR tests the comment path.

@@ -1,0 +1,59 @@
+name: Test
+
+# Prueba la action de este repo (uses: ./) en un runner real.
+# En un PR: poné "#composite-test" al principio de la descripción.
+# En un comentario (solo corre desde master): comentá "#composite-test" en un PR.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Tests de trigger.sh
+        run: bash tests/trigger.test.sh
+
+      - id: no_match
+        uses: ./
+        with:
+          trigger: "zz-no-existe-zz"
+          prefix_only: true
+
+      - id: match
+        uses: ./
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          trigger: "#composite-test"
+          prefix_only: true
+          reaction: rocket
+
+      - name: Verificar outputs
+        shell: bash
+        env:
+          NO_MATCH: ${{ steps.no_match.outputs.triggered }}
+          MATCH: ${{ steps.match.outputs.triggered }}
+          BODY: ${{ steps.match.outputs.comment_body }}
+          EXPECTED_BODY: ${{ github.event.comment.body || github.event.pull_request.body }}
+          IS_PR: ${{ github.event_name != 'issue_comment' || github.event.issue.pull_request != null }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$NO_MATCH" == "false" ]] || fail "no_match debería ser false y es '$NO_MATCH'"
+          expected=false
+          [[ "$IS_PR" == "true" && "$EXPECTED_BODY" == "#composite-test"* ]] && expected=true
+          [[ "$MATCH" == "$expected" ]] || fail "match debería ser $expected y es '$MATCH'"
+          [[ "$BODY" == "$EXPECTED_BODY" ]] || fail "comment_body no coincide con el body del evento"
+          echo "OK: no_match=$NO_MATCH match=$MATCH"

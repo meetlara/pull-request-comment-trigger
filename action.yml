@@ -19,11 +19,30 @@ inputs:
 outputs:
   triggered:
     description: the string 'true' if the trigger was found, otherwise the string 'false'
+    value: ${{ steps.check.outputs.triggered }}
   comment_body:
     description: The comment body.
+    value: ${{ steps.check.outputs.comment_body }}
+  arguments:
+    description: The comment arguments, as a JSON array.
+    value: ${{ steps.check.outputs.arguments }}
 runs:
-  using: 'node20'
-  main: 'dist/index.js'
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        INPUT_TRIGGER: ${{ inputs.trigger }}
+        INPUT_REACTION: ${{ inputs.reaction }}
+        INPUT_PREFIX_ONLY: ${{ inputs.prefix_only }}
+        INPUT_ALLOW_ARGUMENTS: ${{ inputs.allow_arguments }}
+        EVENT_NAME: ${{ github.event_name }}
+        BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || github.event.pull_request.body }}
+        IS_PR: ${{ github.event_name != 'issue_comment' || github.event.issue.pull_request != null }}
+        COMMENT_ID: ${{ github.event.comment.id }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/trigger.sh"
 branding:
   icon: check-circle
   color: red

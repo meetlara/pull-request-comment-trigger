@@ -2,19 +2,18 @@
 
 Look for a "trigger word" in a pull-request description or comment, so that later steps can know whether or not to run.
 
-<!-- TODO release workflow-preprocessor This is most useful in tandem with [workflow-preprocessor], so that you don't have to be writing a ton of `if`s all down the line. -->
+Originally a fork of [Khan/pull-request-comment-trigger](https://github.com/Khan/pull-request-comment-trigger). It is now a
+[composite action](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action) written in
+bash (`trigger.sh`), with no npm dependencies and no `dist/` bundle: there is nothing to audit or rebuild. It only uses `jq` and the
+`gh` CLI, both preinstalled on GitHub-hosted runners.
 
-:warning: This is a fork of the [Khan/pull-request-comment-trigger](https://github.com/Khan/pull-request-comment-trigger) action ([marketplace](https://github.com/marketplace/actions/pull-request-comment-trigger)), with upgrades for deprecated GitHub Actions functionality:
-
-- [2022-10-11-github-actions-deprecating-save-state-and-set-output-commands](https://github.blog/changelog/2022-10-11-github-actions-deprecating-save-state-and-set-output-commands/)
-- [2022-09-22-github-actions-all-actions-will-begin-running-on-node16-instead-of-node12](https://github.blog/changelog/2022-09-22-github-actions-all-actions-will-begin-running-on-node16-instead-of-node12/)
-
-See the upstream pull request [`chore: GitHub upgrades` #46](https://github.com/Khan/pull-request-comment-trigger/pull/46) for more details.
+The comment body reaches the script through an environment variable, never interpolated into it, so a comment cannot inject commands.
 
 ## Example usage in a workflow
 
 Your workflow needs to listen to the following events:
-```
+
+```yaml
 on:
   pull_request:
     types: [opened]
@@ -24,15 +23,16 @@ on:
 
 And then you can use the action in your jobs like this:
 
-```
+```yaml
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: shanegenschaw/pull-request-comment-trigger@v2.1.0
+      - uses: meetlara/pull-request-comment-trigger@master
         id: check
         with:
           trigger: '@deploy'
+          prefix_only: true
           reaction: rocket
         env:
           GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
@@ -40,37 +40,33 @@ jobs:
         if: steps.check.outputs.triggered == 'true'
 ```
 
-You can either pass arguments in your comment, e.g. `@deploy dev`:
+You can also pass arguments in your comment, e.g. `@deploy dev`:
 
-```
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: shanegenschaw/pull-request-comment-trigger@v2.1.0
+```yaml
+      - uses: meetlara/pull-request-comment-trigger@master
         id: check
         with:
           trigger: '@deploy **'
-          reaction: rocket
           allow_arguments: true
-        env:
-          GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
-      - run: 'echo Found it! Deploy on ${{ fromJson(steps.check.outputs.arguments)[0] }}'
+      - run: 'echo "Deploy on $ENVIRONMENT"'
         if: steps.check.outputs.triggered == 'true'
+        env:
+          ENVIRONMENT: ${{ fromJson(steps.check.outputs.arguments)[0] }}
 ```
 
-Reaction must be one of the reactions here: https://developer.github.com/v3/reactions/#reaction-types
-And if you specify a reaction, you have to provide the `GITHUB_TOKEN` env vbl.
+Pass outputs that come from the comment through `env`, as above, rather than writing `${{ ... }}` inside `run:`.
+
+The reaction must be one of the [reaction types](https://docs.github.com/en/rest/reactions/reactions#about-reactions). If you set a
+reaction, you have to provide the `GITHUB_TOKEN` env variable, and the workflow needs `issues: write` or `pull-requests: write`.
 
 ## Inputs
 
 | Input | Required? | Description |
 | ----- | --------- | ----------- |
 | trigger | Yes | The string to look for in pull-request descriptions and comments. For example "#build/android". |
-| prefix_only | No (default 'false') | If 'true', the trigger must match the start of the comment. |
+| prefix_only | No (default 'false') | With `allow_arguments`, the trigger must match the whole comment. Without it, the comment must always start with the trigger. |
 | reaction | No (default '') | If set, the specified emoji "reaction" is put on the comment to indicate that the trigger was detected. For example, "rocket". |
-| allow_arguments | No (default 'false') | If 'true', script looks for `**` markers that are considered as comment arguments. |
-
+| allow_arguments | No (default 'false') | If 'true', each ` **` in the trigger matches one word of the comment, returned in `arguments`. |
 
 ## Outputs
 
@@ -78,4 +74,9 @@ And if you specify a reaction, you have to provide the `GITHUB_TOKEN` env vbl.
 | ------ | ----------- |
 | triggered | 'true' or 'false' depending on if the trigger phrase was found. |
 | comment_body | The comment body. |
-| arguments | The comment arguments. |
+| arguments | The comment arguments, as a JSON array. |
+
+## Testing
+
+`.github/workflows/test.yml` runs the action from the repo itself (`uses: ./`) on every pull request. Start the PR description with
+`#composite-test` to also exercise the match and the reaction. Once merged, commenting `#composite-test` on a PR tests the comment path.
